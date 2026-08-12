@@ -2,7 +2,8 @@ name: test
 on:
   push:
     branches:
-      - renovate/*
+      - "renovate/**"
+  pull_request:
   workflow_dispatch:
 jobs:
   test:
@@ -21,4 +22,13 @@ jobs:
           repository-cache: true
 
       - name: Build and test image
-        run: bazel test -c opt //...
+        run: bazel test --lockfile_mode=error -c opt --test_output=errors //...
+
+      # The failure detail (which case, and the srcds console log the harness
+      # attaches) lives only in the runner's test.log; keep it.
+      - name: Upload test log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: server-test-log
+          path: bazel-testlogs/tests/server_test/test.log

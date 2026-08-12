@@ -1,0 +1,6 @@
+# Match //:image's platform so `bazel build //...` and `bazel test //...` do not
+# build every layer and C++ target twice (once in the host configuration and
+# once under image_manifest's platform transition).
+common --platforms=//base:linux_amd64
+
+common --@rules_img//img/settings:compress=zstd

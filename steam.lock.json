@@ -1,0 +1,36 @@
+{
+  "counterstrikesource_dedicated": {
+    "appId": 232330,
+    "branch": "public",
+    "os": "linux",
+    "arch": "64",
+    "buildId": 25338297,
+    "depots": [
+      {
+        "depotId": 232330,
+        "manifestId": "120014569776599625"
+      },
+      {
+        "depotId": 232336,
+        "manifestId": "943661550915847242",
+        "executables": [
+          "srcds_linux",
+          "srcds_run"
+        ]
+      }
+    ]
+  },
+  "steamworks_sdk_redist": {
+    "appId": 1007,
+    "branch": "public",
+    "os": "linux",
+    "arch": "64",
+    "buildId": 25329704,
+    "depots": [
+      {
+        "depotId": 1006,
+        "manifestId": "4559160656493359681"
+      }
+    ]
+  }
+}

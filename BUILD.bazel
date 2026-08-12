@@ -1,62 +1,74 @@
 load("@bazel_skylib//rules:build_test.bzl", "build_test")
 load("@bazel_skylib//rules:write_file.bzl", "write_file")
-load("@rules_oci//oci:defs.bzl", "oci_image", "oci_load", "oci_push")
-load("@rules_pkg//:pkg.bzl", "pkg_tar")
-load("@rules_pkg//pkg:mappings.bzl", "pkg_files")
+load("@counterstrikesource_dedicated//:defs.bzl", "BUILD_ID")
+load("@rules_cc//cc:defs.bzl", "cc_binary")
+load("@rules_img//img:image.bzl", "image_manifest")
+load("@rules_img//img:layer.bzl", "file_metadata", "image_layer")
+load("@rules_img//img:load.bzl", "image_load")
+load("@rules_img//img:push.bzl", "image_push")
+load("@rules_sourcemod//:defs.bzl", "sourcemod_addon")
 load("//:mapcycle.bzl", "mapcycle_file")
-load("//:steamapps.bzl", "BUILD_counterstrikesource_dedicated")
-load("//base:defs.bzl", "BASE_LAYERS")
+
+# SourceMod's maplist loader (smn_maplists.cpp) initializes last_modified_time
+# to 0 and skips parsing any file unless st_mtime > 0, which trips on
+# rules_img's epoch-0 default mtime. Match rules_pkg's portable 2000-01-01.
+_MTIME = "2000-01-01T00:00:00Z"
+_DEFAULT_METADATA = file_metadata(
+    mode = "0644",
+    mtime = _MTIME,
+)
 
 #
 # Counter-Strike: Source Layer
 #
 
-pkg_tar(
+image_layer(
     name = "counterstrikesource_layer",
-    srcs = [
-        "@counterstrikesource_dedicated//:files",
-    ],
-    package_dir = "/opt/game",
+    default_metadata = _DEFAULT_METADATA,
+    file_metadata = {
+        "/opt/game/srcds_linux": file_metadata(mode = "0755"),
+        "/opt/game/srcds_run": file_metadata(mode = "0755"),
+    },
+    srcs = {
+        "/opt/game/": "@counterstrikesource_dedicated",
+    },
 )
 
 #
 # 64-bit Launcher Layer
 #
-# Valve ships CS:S's 64-bit engine without a 64-bit launcher to start it; where
-# srcds_linux64 comes from and why is explained in steamapps_launcher.bzl.
+# Valve ships CS:S's 64-bit engine without a 64-bit launcher to start it, nor the
+# libsteam_api.so that engine links against. The launcher is built here; where
+# the library comes from is explained in MODULE.bazel.
 
-pkg_tar(
+cc_binary(
+    name = "srcds_linux64",
+    srcs = ["srcds_linux64.c"],
+    linkopts = ["-ldl"],
+)
+
+image_layer(
     name = "launcher_layer",
-    srcs = ["@tf2_dedicated//:files"],
-    package_dir = "/opt/game",
-    # The 64-bit launcher asks the engine for its modules under their plain
-    # names, while the depot ships them with the dedicated-server "_srv"
-    # suffix the 32-bit launcher expects. Aliasing one to the other is what
-    # lets the two halves meet.
-    symlinks = {
-        "/opt/game/bin/linux64/datacache.so": "datacache_srv.so",
-        "/opt/game/bin/linux64/dedicated.so": "dedicated_srv.so",
-        "/opt/game/bin/linux64/engine.so": "engine_srv.so",
-        "/opt/game/bin/linux64/libtier0.so": "libtier0_srv.so",
-        "/opt/game/bin/linux64/libvstdlib.so": "libvstdlib_srv.so",
-        "/opt/game/bin/linux64/materialsystem.so": "materialsystem_srv.so",
-        "/opt/game/bin/linux64/replay.so": "replay_srv.so",
-        "/opt/game/bin/linux64/scenefilecache.so": "scenefilecache_srv.so",
-        "/opt/game/bin/linux64/shaderapiempty.so": "shaderapiempty_srv.so",
-        "/opt/game/bin/linux64/soundemittersystem.so": "soundemittersystem_srv.so",
-        "/opt/game/bin/linux64/studiorender.so": "studiorender_srv.so",
-        "/opt/game/bin/linux64/vphysics.so": "vphysics_srv.so",
-        "/opt/game/bin/linux64/vscript.so": "vscript_srv.so",
+    default_metadata = file_metadata(
+        mode = "0755",
+        mtime = _MTIME,
+    ),
+    include_runfiles = False,
+    srcs = {
+        "/opt/game/bin/linux64/libsteam_api.so": "@libsteam_api//file",
+        "/opt/game/srcds_linux64": ":srcds_linux64",
     },
 )
 
 # The Steam client library the engine uses to register the server with Valve.
 # CS:S ships only a 32-bit one, so both come from the Steamworks redistributable
 # instead, which keeps the pair pinned to a single manifest.
-pkg_tar(
+image_layer(
     name = "steam_sdk_layer",
-    srcs = ["@steamworks_sdk_redist//:files"],
-    package_dir = "/opt/game/steamsdk",
+    default_metadata = _DEFAULT_METADATA,
+    srcs = {
+        "/opt/game/steamsdk/": "@steamworks_sdk_redist",
+    },
 )
 
 #
@@ -65,81 +77,62 @@ pkg_tar(
 
 mapcycle_file(
     name = "mapcycle",
-    map_archives = [
-        ":counterstrikesource_layer",
+    srcs = [
+        "@counterstrikesource_dedicated",
         "@counterstrikesource_maps//:all_maps",
     ],
 )
 
-pkg_files(
-    name = "mapcycle_files",
-    srcs = [":mapcycle"],
-    prefix = "/opt/game/cstrike/cfg",
-)
-
-pkg_tar(
+image_layer(
     name = "maps_layer",
-    srcs = [":mapcycle_files"],
-    package_dir = "/opt/game/cstrike",
-    deps = ["@counterstrikesource_maps//:all_maps"],
+    default_metadata = _DEFAULT_METADATA,
+    srcs = {
+        "/opt/game/cstrike/": "@counterstrikesource_maps//:all_maps",
+        "/opt/game/cstrike/cfg/mapcycle.txt": ":mapcycle",
+    },
 )
 
 #
-# SourceMod Layer
+# SourceMod, Authorization, and Plugins Layers
 #
-# rules_sourcemod fetches and builds the css branch for its own use (see the
-# `hl2sdk` extension usage in its MODULE.bazel), so //sourcemod:sourcemod_css
-# is a ready-made preset: loader, logic, core and five bundled SourceMod
-# extensions, static data files, and Metamod (loader, CSS core, VDF, since
-# SourceMod cannot run without it) -- all without this repo naming
-# @hl2sdk_css or @metamod_source itself for it.
-#
-# Bundled SourcePawn plugins are not part of that preset -- which of
-# SourceMod's ~24 stock plugins a server wants is a per-deployment choice, so
-# each one is pulled in explicitly from @sourcemod_sdk instead of getting all
-# of them by default. This selection matches what upstream's own
-# PackageScript ships active: basic admin commands, nextmap voting, and map
-# nomination/rock-the-vote.
+# sourcemod_addon stages mod-relative symlink trees directly from
+# SourceModFilesInfo so image_layer packs them without intermediate tarballs.
 
-pkg_tar(
-    name = "sourcemod_layer",
-    srcs = [
+sourcemod_addon(
+    name = "sourcemod",
+    deps = [
+        "@rules_sourcemod//sourcemod:plugin_basecommands",
+        "@rules_sourcemod//sourcemod:plugin_mapchooser",
+        "@rules_sourcemod//sourcemod:plugin_nextmap",
+        "@rules_sourcemod//sourcemod:plugin_nominations",
+        "@rules_sourcemod//sourcemod:plugin_rockthevote",
         "@rules_sourcemod//sourcemod:sourcemod_cstrike",
-        "@sourcemod_sdk//:plugin_basecommands",
-        "@sourcemod_sdk//:plugin_mapchooser",
-        "@sourcemod_sdk//:plugin_nextmap",
-        "@sourcemod_sdk//:plugin_nominations",
-        "@sourcemod_sdk//:plugin_rockthevote",
     ],
-    package_dir = "/opt/game/cstrike",
 )
 
-#
-# Authorization Layer
-#
+image_layer(
+    name = "sourcemod_layer",
+    default_metadata = _DEFAULT_METADATA,
+    srcs = {
+        "/opt/game/cstrike/": ":sourcemod",
+    },
+)
 
-pkg_tar(
+image_layer(
     name = "authorization_layer",
-    srcs = [
-        "@auth_by_steam_group//:extension",
-        "@auth_by_steam_group//:plugin",
-    ],
-    package_dir = "/opt/game/cstrike",
+    default_metadata = _DEFAULT_METADATA,
+    srcs = {
+        "/opt/game/cstrike/": "@auth_by_steam_group",
+    },
 )
 
-#
-# Plugins Layers
-#
-
-pkg_tar(
-    name = "plugins_layer",
-    # Compiled extensions and plugins carry their own PackageFilesInfo, so
-    # pkg_tar places them without any mapping here.
-    srcs = [
+sourcemod_addon(
+    name = "plugins",
+    deps = [
         "@disable_buyzones//:plugin",
         "@disable_radar//:plugin",
         "@disable_round_timer//:plugin",
-        "@empty_team_bots//:empty_team_bots",
+        "@empty_team_bots",
         "@ffa_spawns//:plugin",
         "@free_for_all//:plugin",
         "@gungame//:plugin",
@@ -151,40 +144,19 @@ pkg_tar(
         "@respawn//:plugin",
         "@spawn_protection//:plugin",
     ],
-    package_dir = "/opt/game/cstrike",
+)
+
+image_layer(
+    name = "plugins_layer",
+    default_metadata = _DEFAULT_METADATA,
+    srcs = {
+        "/opt/game/cstrike/": ":plugins",
+    },
 )
 
 #
 # Config Layer
 #
-
-# config/ mirrors the layout of the cstrike/ game directory, so it is unpacked
-# at that root rather than under cfg/: it carries files for cstrike/cfg/,
-# cstrike/addons/ and cstrike/ itself.
-pkg_files(
-    name = "config_files",
-    srcs = glob(["config/**"]),
-    strip_prefix = "config",
-)
-
-pkg_files(
-    name = "server_cfg_file",
-    srcs = ["server.cfg"],
-    prefix = "cfg",
-)
-
-# A missing maplists.cfg crashes SourceMod's map list handling on startup, so
-# an empty one is shipped to stand in for it.
-write_file(
-    name = "sourcemod_maplists_workaround",
-    out = "maplists.cfg",
-)
-
-pkg_files(
-    name = "sourcemod_maplists_workaround_files",
-    srcs = [":sourcemod_maplists_workaround"],
-    prefix = "addons/sourcemod/configs",
-)
 
 # SourceMod writes these from a bundled template the first time it finds them
 # missing, clobbering the mp_mapchooser_time/rtv convars server.cfg already
@@ -199,33 +171,28 @@ write_file(
     out = "rtv.cfg",
 )
 
-pkg_files(
-    name = "sourcemod_cfg_workaround_files",
-    srcs = [
-        ":sourcemod_mapchooser_workaround",
-        ":sourcemod_rtv_workaround",
-    ],
-    prefix = "cfg/sourcemod",
-)
-
-pkg_tar(
+# config/ mirrors the layout of the cstrike/ game directory, so it is unpacked
+# at that root rather than under cfg/: it carries files for cstrike/cfg/,
+# cstrike/addons/ and cstrike/ itself.
+image_layer(
     name = "config_layer",
-    srcs = [
-        ":config_files",
-        ":server_cfg_file",
-        ":sourcemod_cfg_workaround_files",
-        ":sourcemod_maplists_workaround_files",
-    ],
-    package_dir = "/opt/game/cstrike",
+    default_metadata = _DEFAULT_METADATA,
+    srcs = {
+        "/opt/game/cstrike/" + p.removeprefix("config/"): p
+        for p in glob(["config/**"])
+    } | {
+        "/opt/game/cstrike/cfg/server.cfg": "server.cfg",
+        "/opt/game/cstrike/cfg/sourcemod/mapchooser.cfg": ":sourcemod_mapchooser_workaround",
+        "/opt/game/cstrike/cfg/sourcemod/rtv.cfg": ":sourcemod_rtv_workaround",
+    },
 )
 
 #
 # Final Image
 #
 
-pkg_tar(
+image_layer(
     name = "runtime_layer",
-    package_dir = "/",
     # Where the engine goes looking for the Steam client library.
     symlinks = {
         "/root/.steam/sdk32/steamclient.so": "/opt/game/steamsdk/steamclient.so",
@@ -233,16 +200,27 @@ pkg_tar(
     },
 )
 
-# There is no `base`: the image is assembled from the bottom up out of //base
-# and the layers below, so the architecture and os the manifest would otherwise
-# inherit have to be stated. Only amd64 is buildable anyway -- Valve ships no
-# other dedicated server.
+write_file(
+    name = "image_config_fragment",
+    out = "image_config_fragment.json",
+    content = [json.encode({
+        "config": {
+            "ExposedPorts": {
+                "27015/tcp": {},
+                "27015/udp": {},
+            },
+        },
+    })],
+)
+
+# The image is assembled from the bottom up out of //base and the layers below.
+# Only linux/amd64 is buildable -- Valve ships no other dedicated server.
 #
-# Every tar becomes its own layer, so the multi-gigabyte game content is
-# addressed separately from the addons and is neither rebuilt nor re-pushed when
-# one of them is bumped.
+# Every layer stays separate, so the multi-gigabyte game content is addressed
+# independently of the addons and is neither rebuilt nor re-pushed when one of
+# them is bumped.
 #
-# srcds_linux is the entrypoint rather than srcds_run: the wrapper's restart and
+# srcds_linux64 is the entrypoint rather than srcds_run: the wrapper's restart and
 # auto-update logic fights with the container runtime, which is the thing that
 # should be deciding when to restart us.
 #
@@ -252,13 +230,14 @@ pkg_tar(
 # pod spec sets `args:`. Convar values containing spaces have to carry their own
 # quotes -- the engine re-joins argv and tokenizes it itself -- so a hostname is
 # passed as `+hostname` `"Server Name"`, quotes included.
-oci_image(
+image_manifest(
     name = "image",
-    architecture = "amd64",
+    base = "//base",
     cmd = [
         "+map",
         "de_dust2",
     ],
+    config_fragment = ":image_config_fragment",
     entrypoint = [
         "/opt/game/srcds_linux64",
         "-game",
@@ -278,11 +257,9 @@ oci_image(
         # //base:cacerts_layer.
         "SSL_CERT_FILE": "/etc/ssl/certs/ca-certificates.crt",
     },
-    exposed_ports = [
-        "27015/udp",
-    ],
-    os = "linux",
-    tars = BASE_LAYERS + [
+    # do not sort: layers are stacked in this order and later ones overwrite
+    # earlier ones.
+    layers = [
         ":counterstrikesource_layer",
         ":launcher_layer",
         ":steam_sdk_layer",
@@ -293,25 +270,29 @@ oci_image(
         ":config_layer",
         ":runtime_layer",
     ],
+    platform = "//base:linux_amd64",
     visibility = ["//visibility:public"],
-    workdir = "/opt/game",
+    working_dir = "/opt/game",
 )
 
-oci_load(
-    name = "image_tarball",
+image_load(
+    name = "image_load",
     image = ":image",
-    repo_tags = ["counterstrikesource-server:bazel"],
+    registry = "ghcr.io",
+    repository = "kleinpa/counterstrikesource-server",
+    tag = "bazel",
     visibility = ["//tests:__pkg__"],
 )
 
-oci_push(
+image_push(
     name = "image_push",
     image = ":image",
-    remote_tags = [
+    registry = "ghcr.io",
+    repository = "kleinpa/counterstrikesource-server",
+    tag_list = [
         "latest",
-        "build{}".format(BUILD_counterstrikesource_dedicated),
+        "build{}".format(BUILD_ID),
     ],
-    repository = "ghcr.io/kleinpa/counterstrikesource-server",
 )
 
 build_test(

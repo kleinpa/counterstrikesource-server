@@ -1,15 +1,25 @@
 """The image's base system.
 
-There is no base image: the userland is the Debian packages installed by the
-apt.install call in //MODULE.bazel, which explains which ones and how the
-list was derived. This package builds the one file none of them ship;
-defs.bzl lists the layers //:image stacks, packages included.
+There is no pulled base image: the userland is the Debian packages installed by
+the apt.install call in //MODULE.bazel, which explains which ones and how the
+list was derived. This package builds the one file none of them ship and
+assembles the base image manifest //:image stacks on top of.
 """
 
 load("@bazel_skylib//rules:write_file.bzl", "write_file")
 load("@rules_distroless//distroless:defs.bzl", "cacerts")
-load("@rules_pkg//:pkg.bzl", "pkg_tar")
-load("@rules_pkg//pkg:mappings.bzl", "pkg_files")
+load("@rules_img//img:image.bzl", "image_manifest")
+load("@rules_img//img:layer.bzl", "file_metadata", "image_layer")
+
+# Valve ships only a linux/amd64 dedicated server.
+platform(
+    name = "linux_amd64",
+    constraint_values = [
+        "@platforms//cpu:x86_64",
+        "@platforms//os:linux",
+    ],
+    visibility = ["//:__pkg__"],
+)
 
 # Without /etc/nsswitch.conf glibc still resolves names -- its built-in default
 # is "dns [!UNAVAIL=return] files" -- but that consults DNS ahead of /etc/hosts,
@@ -26,15 +36,9 @@ write_file(
     ],
 )
 
-pkg_files(
-    name = "nsswitch_files",
-    srcs = [":nsswitch_conf"],
-    prefix = "/etc",
-)
-
 # The merged-/usr symlinks. Debian ships these in `base-files`, which is not
 # installed here because it is otherwise nothing but policy documents and an
-# /etc skeleton -- but trixie's libc6 has completed the merge and puts the
+# /etc skeleton -- but libc6 since trixie has completed the merge and puts the
 # dynamic loader at /usr/lib64/ld-linux-x86-64.so.2 only. Valve's binaries name
 # /lib64/ld-linux-x86-64.so.2 as their ELF interpreter, as does anything else
 # built for amd64, and a missing interpreter surfaces as the container failing
@@ -43,14 +47,19 @@ pkg_files(
 #
 # Bookworm's libc6 still shipped the compatibility paths itself, so this is new
 # with the move to trixie.
-pkg_tar(
+image_layer(
     name = "base_files_layer",
-    srcs = [":nsswitch_files"],
+    default_metadata = file_metadata(
+        mode = "0644",
+        mtime = "2000-01-01T00:00:00Z",
+    ),
+    srcs = {
+        "/etc/nsswitch.conf": ":nsswitch_conf",
+    },
     symlinks = {
         "/lib": "usr/lib",
         "/lib64": "usr/lib64",
     },
-    visibility = ["//:__pkg__"],
 )
 
 # Steam's networking code loads its trust store from
@@ -60,5 +69,20 @@ pkg_tar(
 cacerts(
     name = "cacerts_layer",
     package = "@trixie//ca-certificates:data",
+)
+
+image_manifest(
+    name = "base",
+    # do not sort: layers are stacked in this order and later ones overwrite
+    # earlier ones, so this list is order-dependent, not alphabetical.
+    layers = [
+        "@trixie//libc6:data",
+        "@trixie//libgcc-s1:data",
+        "@trixie//libstdc++6:data",
+        "@trixie//zlib1g:data",
+        ":base_files_layer",
+        ":cacerts_layer",
+    ],
+    platform = ":linux_amd64",
     visibility = ["//:__pkg__"],
 )

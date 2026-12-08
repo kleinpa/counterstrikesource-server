@@ -3,11 +3,12 @@ module(name = "counterstrikesource_server")
 bazel_dep(name = "bazel_skylib", version = "1.9.2")
 bazel_dep(name = "platforms", version = "1.1.0")
 bazel_dep(name = "rules_sourcemod", version = "1.0.0")
-bazel_dep(name = "rules_cc", version = "0.2.22")
+bazel_dep(name = "rules_cc", version = "0.2.29")
 bazel_dep(name = "rules_distroless", version = "0.9.4")
-bazel_dep(name = "rules_img", version = "0.3.27")
-bazel_dep(name = "rules_python", version = "2.3.3")
+bazel_dep(name = "rules_img", version = "0.3.28")
+bazel_dep(name = "rules_python", version = "2.5.2")
 bazel_dep(name = "rules_steam")
+# Pinned to cleanup branch until merged to main.
 git_override(
     module_name = "rules_steam",
     commit = "7d9d4ba3a4e03508b2262835b48708ce1a043a04",
@@ -24,7 +25,7 @@ git_override(
 bazel_dep(name = "empty_team_bots")
 git_override(
     module_name = "empty_team_bots",
-    commit = "868e751ac4f268cbf56bf0b1a9a407b6075e631a",
+    commit = "6b740b6316cf6bd037c31dee693db999bbc6adaf",
     remote = "https://github.com/lanofdoom/empty-team-bots.git",
 )
 

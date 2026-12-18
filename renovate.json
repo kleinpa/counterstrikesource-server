@@ -31,11 +31,9 @@
       ]
     },
     {
-      "description": "Pinned to unmerged feature branches until merged to main",
+      "description": "Pinned to unmerged feature branch until merged to main",
       "matchDepNames": [
-        "auth_by_steam_group",
-        "rules_sourcemod",
-        "rules_steam"
+        "auth_by_steam_group"
       ],
       "enabled": false
     }

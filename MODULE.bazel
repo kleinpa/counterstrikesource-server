@@ -11,7 +11,7 @@ bazel_dep(name = "rules_steam")
 # Pinned to cleanup branch until merged to main.
 git_override(
     module_name = "rules_steam",
-    commit = "d7a3b130f754096cbb9ce99b38e6ba056a2ef718",
+    commit = "ae06c9c8778b0bc2a6668306a95e666efa95bc85",
     remote = "https://github.com/lanofdoom/rules_steam.git",
 )
 
@@ -25,7 +25,7 @@ git_override(
 bazel_dep(name = "empty_team_bots")
 git_override(
     module_name = "empty_team_bots",
-    commit = "6b740b6316cf6bd037c31dee693db999bbc6adaf",
+    commit = "554c3a6a0a573820f8ba3e1dc6908c45636ca006",
     remote = "https://github.com/lanofdoom/empty-team-bots.git",
 )
 

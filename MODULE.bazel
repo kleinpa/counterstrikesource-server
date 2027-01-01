@@ -31,7 +31,7 @@ git_override(
 
 git_override(
     module_name = "rules_sourcemod",
-    commit = "38f7be27802e4df440c954e2ae27237ca2e114b1",
+    commit = "427b249475625f327f5e40e805128922f4da1729",
     remote = "https://github.com/kleinpa/rules_sourcemod.git",
 )
 

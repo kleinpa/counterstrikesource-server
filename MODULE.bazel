@@ -3,7 +3,7 @@ module(name = "counterstrikesource_server")
 bazel_dep(name = "bazel_skylib", version = "1.9.2")
 bazel_dep(name = "platforms", version = "1.1.0")
 bazel_dep(name = "rules_sourcemod", version = "1.0.0")
-bazel_dep(name = "rules_cc", version = "0.2.29")
+bazel_dep(name = "rules_cc", version = "0.2.31")
 bazel_dep(name = "rules_distroless", version = "0.9.4")
 bazel_dep(name = "rules_img", version = "0.3.28")
 bazel_dep(name = "rules_python", version = "2.5.2")
@@ -11,7 +11,7 @@ bazel_dep(name = "rules_steam")
 # Pinned to cleanup branch until merged to main.
 git_override(
     module_name = "rules_steam",
-    commit = "7d9d4ba3a4e03508b2262835b48708ce1a043a04",
+    commit = "d7a3b130f754096cbb9ce99b38e6ba056a2ef718",
     remote = "https://github.com/lanofdoom/rules_steam.git",
 )
 
@@ -31,7 +31,7 @@ git_override(
 
 git_override(
     module_name = "rules_sourcemod",
-    commit = "ddea9a621b38f454ccc83400b397bbff659251b6",
+    commit = "38f7be27802e4df440c954e2ae27237ca2e114b1",
     remote = "https://github.com/kleinpa/rules_sourcemod.git",
 )
 
